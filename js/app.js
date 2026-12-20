@@ -416,7 +416,7 @@ function renderSettings() {
         <label class="btn">Importer<input id="import-file" type="file" accept="application/json,.json" hidden></label>
       </div>
     </section>
-    <p class="muted small center">Crate · v1.2 · données locales, aucun serveur</p>`;
+    <p class="muted small center">Crate · v1.2.2 · données locales, aucun serveur</p>`;
 }
 
 // ---------------------------------------------------------------------------------- actions
@@ -487,9 +487,20 @@ async function importData(file) {
     const data = JSON.parse(await file.text());
     if (data.app !== 'crate' || !Array.isArray(data.tags)) throw new Error('Fichier non reconnu');
     if (!confirm(`Importer ${data.tags.length} tags et ${data.albumTags.length} albums tagués ? Les tags actuels seront remplacés.`)) return;
-    S.categories = data.categories || [];
-    S.tags = data.tags;
-    S.albumTags = new Map(data.albumTags.map((r) => [r.albumId, new Set(r.tagIds)]));
+    // Validation stricte : un fichier modifié ne doit pas pouvoir injecter de code dans l'app.
+    const okId = (v) => typeof v === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v);
+    const okColor = (v) => (typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v) ? v : COLORS[0]);
+    const okName = (v) => (typeof v === 'string' ? v.trim().slice(0, 60) : '');
+    const cats = (data.categories || []).filter((c) => okId(c?.id) && okName(c.name))
+      .map((c, i) => ({ id: c.id, name: okName(c.name), order: Number.isFinite(c.order) ? c.order : i }));
+    const catIds = new Set(cats.map((c) => c.id));
+    const tags = data.tags.filter((t) => okId(t?.id) && okName(t.name))
+      .map((t, i) => ({ id: t.id, name: okName(t.name), color: okColor(t.color), categoryId: catIds.has(t.categoryId) ? t.categoryId : null, order: Number.isFinite(t.order) ? t.order : i }));
+    const tagIds = new Set(tags.map((t) => t.id));
+    S.categories = cats;
+    S.tags = tags;
+    S.albumTags = new Map((data.albumTags || []).filter((r) => okId(r?.albumId) && Array.isArray(r.tagIds))
+      .map((r) => [r.albumId, new Set(r.tagIds.filter((id) => tagIds.has(id)))]).filter(([, set]) => set.size));
     await db.replaceAll('categories', S.categories);
     await db.replaceAll('tags', S.tags);
     await db.replaceAll('albumTags', [...S.albumTags].map(([albumId, set]) => ({ albumId, tagIds: [...set] })));
