@@ -16,7 +16,11 @@ const K = {
 export class AuthError extends Error {}
 
 export const getClientId = () => localStorage.getItem(K.client) || '';
-export const setClientId = (v) => localStorage.setItem(K.client, (v || '').trim());
+// Un Client ID = 32 caractères hexadécimaux minuscules. On retire espaces, caractères invisibles
+// et majuscules ajoutées par le clavier iOS.
+export const cleanClientId = (v) => (v || '').toLowerCase().replace(/[^0-9a-f]/g, '');
+export const isValidClientId = (v) => /^[0-9a-f]{32}$/.test(v || '');
+export const setClientId = (v) => { const c = cleanClientId(v); localStorage.setItem(K.client, c); return c; };
 
 // L'URI de redirection = l'adresse de l'app elle-même (à déclarer à l'identique dans le dashboard Spotify).
 export function redirectUri() {
@@ -61,6 +65,7 @@ export function daysBeforeReauth() {
 
 export async function login() {
   if (!getClientId()) throw new Error('Renseigne d’abord ton Client ID Spotify (Réglages).');
+  if (!isValidClientId(getClientId())) throw new Error(`Client ID invalide : ${getClientId().length} caractères au lieu de 32. Recopie-le depuis le dashboard Spotify.`);
   const verifier = randomString(64);
   const state = randomString(16);
   const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));

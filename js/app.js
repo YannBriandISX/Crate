@@ -415,7 +415,8 @@ function renderSettings() {
     <section class="card">
       <h3>1 · Compte Spotify</h3>
       <label>Client ID de ton app Spotify
-        <input id="client-id" value="${esc(auth.getClientId())}" placeholder="ex. 3f8a…" autocomplete="off" spellcheck="false"></label>
+        <input id="client-id" value="${esc(auth.getClientId())}" placeholder="32 caractères, ex. 3f8a…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+      ${auth.getClientId() ? `<p class="small">${auth.isValidClientId(auth.getClientId()) ? '✅ Format du Client ID correct' : `⚠️ ${auth.getClientId().length} caractères enregistrés au lieu de 32`}</p>` : ''}
       <label>URI de redirection à déclarer dans le dashboard Spotify
         <div class="copyrow"><code id="redir">${esc(auth.redirectUri())}</code><button class="btn" data-a="copy-redir">Copier</button></div></label>
       <p>${logged ? `✅ Connecté${days !== null ? ` · reconnexion requise dans ~${days} j` : ''}` : '⚪ Non connecté'}</p>
@@ -447,7 +448,7 @@ function renderSettings() {
         <button class="btn danger" data-a="reset">Tout effacer</button>
       </div>
     </section>
-    <p class="muted small center">Crate · v1.0 · données locales, aucun serveur</p>`;
+    <p class="muted small center">Crate · v1.0.1 · données locales, aucun serveur</p>`;
 }
 
 // ---------------------------------------------------------------------------------- actions
@@ -702,7 +703,11 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', async (e) => {
   const t = e.target;
   if (t.id === 'sort') { S.filter.sort = t.value; renderGrid(); }
-  if (t.id === 'client-id') { auth.setClientId(t.value); toast('Client ID enregistré'); }
+  if (t.id === 'client-id') {
+    const c = auth.setClientId(t.value);
+    toast(auth.isValidClientId(c) ? 'Client ID enregistré ✅' : `Client ID incomplet : ${c.length} caractères au lieu de 32`, 3500);
+    renderSettings();
+  }
   if (t.id === 'lastfm-key') { S.lastfmKey = t.value.trim(); localStorage.setItem('crate_lastfm_key', S.lastfmKey); S.lastfmCache.clear(); toast('Clé Last.fm enregistrée'); }
   if (t.id === 'import-file' && t.files[0]) importData(t.files[0]);
   if (t.dataset.c === 'tag-name') {

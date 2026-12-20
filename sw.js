@@ -1,5 +1,5 @@
 // Service worker : app utilisable hors ligne (coquille + pochettes déjà vues).
-const VERSION = 'crate-v1.0.0';
+const VERSION = 'crate-v1.0.1';
 const SHELL = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/auth.js', 'js/api.js', 'js/db.js', 'js/suggest.js', 'js/demo.js',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
