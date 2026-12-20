@@ -1,8 +1,7 @@
 import * as auth from './auth.js';
 import * as sp from './api.js';
 import * as db from './db.js';
-import { suggestTags, norm } from './suggest.js';
-import { demoAlbums, DEMO_TAGS } from './demo.js';
+import { norm } from './suggest.js';
 
 const COLORS = ['#ff7a45', '#ffc53d', '#73d13d', '#36cfc9', '#4096ff', '#9254de', '#f759ab', '#bfbfbf', '#13c2c2', '#ff4d4f'];
 
@@ -16,8 +15,7 @@ const S = {
   selection: null,               // Set(albumId) en mode sélection
   tagsEdit: false,
   triage: { queue: [], idx: 0 },
-  lastfmKey: localStorage.getItem('crate_lastfm_key') || '',
-  lastfmCache: new Map(),
+  showClientId: false,
   lastSync: null, demo: false, busy: '',
 };
 
@@ -58,8 +56,9 @@ async function saveAlbumTags(albumId) {
 }
 
 const sortedCats = () => [...S.categories].sort((a, b) => a.order - b.order);
-const tagsOfCat = (catId) => S.tags.filter((t) => (t.categoryId || null) === catId).sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
-const allTagsOrdered = () => [...sortedCats().flatMap((c) => tagsOfCat(c.id)), ...tagsOfCat(null)];
+const byName = (a, b) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base', numeric: true });
+const tagsOfCat = (catId) => S.tags.filter((t) => (t.categoryId || null) === catId).sort(byName);
+const allTagsOrdered = () => [...S.tags].sort(byName);
 const tagCount = (id) => { let n = 0; for (const s of S.albumTags.values()) if (s.has(id)) n++; return n; };
 
 async function createTag(name, categoryId = null) {
@@ -161,9 +160,8 @@ function renderLibrary() {
   if (!S.albums.length) {
     $('#view').innerHTML = `<div class="empty">
       <h2>Ta bibliothèque est vide</h2>
-      <p>Connecte ton compte Spotify puis synchronise tes albums, ou essaie le mode démo.</p>
-      <button class="btn primary" data-a="goto-settings">Aller aux réglages</button>
-      <button class="btn" data-a="demo-load">Essayer la démo</button></div>`;
+      <p>Connecte ton compte Spotify puis synchronise tes albums.</p>
+      <button class="btn primary" data-a="goto-settings">Aller aux réglages</button></div>`;
     return;
   }
   const f = S.filter;
@@ -230,28 +228,9 @@ function tagEditorHtml(a, prefix) {
       </div>
     </div>
     <div class="block">
-      <h3>Suggestions <small class="muted" id="sugg-note"></small></h3>
-      <div class="chips wrap" id="sugg">${suggestionsHtml(a, prefix)}</div>
-    </div>
-    <div class="block">
-      <h3>Tous mes tags</h3>
+      <h3>Mes tags</h3>
       <div class="chips wrap">${allTagsOrdered().filter((t) => !set.has(t.id)).map((t) => chip(t, { action: `${prefix}-tag` })).join('') || '<span class="muted">Crée ton premier tag ci-dessus</span>'}</div>
     </div>`;
-}
-
-function suggestionsHtml(a, prefix) {
-  const sugg = suggestTags(a, S, S.lastfmCache.get(a.id) || []);
-  if (!sugg.length) return '<span class="muted">Pas de suggestion (synchronise, ou ajoute une clé Last.fm dans Réglages).</span>';
-  return sugg.map((s) => `<button class="chip sugg" data-a="${prefix}-sugg" data-name="${esc(s.name)}" title="${esc(s.sources.join(', '))}">
-    + ${esc(s.name)}<small>${esc(s.sources[0])}</small></button>`).join('');
-}
-
-async function loadLastfm(a, rerender) {
-  if (!S.lastfmKey || S.lastfmCache.has(a.id) || a.demo) return;
-  S.lastfmCache.set(a.id, []);
-  const tags = await sp.fetchLastfmTags(S.lastfmKey, a.artists[0]?.name || '', a.name);
-  S.lastfmCache.set(a.id, tags);
-  if (tags.length) rerender();
 }
 
 function renderAlbumSheet(id) {
@@ -269,14 +248,13 @@ function renderAlbumSheet(id) {
         ${a.genres?.length ? `<p class="muted small">${a.genres.map(esc).join(' · ')}</p>` : ''}
       </div>
     </div>
-    <div class="playrow">
-      <button class="btn primary" data-a="open-spotify" data-id="${a.id}">▶ Ouvrir dans Spotify</button>
-      <button class="btn" data-a="play-device" data-id="${a.id}">Lire sur un appareil</button>
+    <div class="actionrow">
+      <button class="btn primary" data-a="open-spotify" data-id="${a.id}">Spotify</button>
+      <button class="btn" data-a="play-device" data-id="${a.id}">▶ Lecture</button>
+      <button class="btn" data-a="close-sheet">Fermer</button>
     </div>
-    ${tagEditorHtml(a, 'al')}
-    <button class="btn block-btn" data-a="close-sheet">Fermer</button>`);
+    ${tagEditorHtml(a, 'al')}`);
   $('#sheet').scrollTop = scroll;
-  loadLastfm(a, () => { if (S.sheetAlbum === id) $('#sugg').innerHTML = suggestionsHtml(a, 'al'); });
 }
 
 function renderAutocomplete(albumId) {
@@ -334,7 +312,6 @@ function renderTags() {
           <select data-c="tag-cat" data-id="${t.id}" aria-label="Catégorie">
             <option value="">Sans catégorie</option>${cats.map((c) => `<option value="${c.id}" ${t.categoryId === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
           </select>
-          <button class="icon" data-a="tag-up" data-id="${t.id}" aria-label="Monter">↑</button><button class="icon" data-a="tag-down" data-id="${t.id}" aria-label="Descendre">↓</button>
           <button class="icon" data-a="tag-merge" data-id="${t.id}" aria-label="Fusionner">⤵</button>
           <button class="icon danger" data-a="tag-del" data-id="${t.id}" aria-label="Supprimer">🗑</button>
         </div>
@@ -351,7 +328,7 @@ function renderTags() {
       <div class="newrow"><input id="new-cat" placeholder="Nouvelle catégorie (ex. Humeur, Moment…)"><button class="btn" data-a="cat-add">Ajouter</button></div>` : ''}
     ${!S.tags.length && !edit ? `<div class="empty"><h2>Aucun tag</h2><p>Crée tes tags ici (bouton « Organiser ») ou directement depuis la fiche d’un album.</p></div>` : ''}
     ${cats.map(section).join('')}${section(null)}
-    ${!edit && S.tags.length ? `<p class="muted small center">Touchez un tag pour voir ses albums. « Organiser » pour renommer, regrouper, réordonner, fusionner.</p>` : ''}`;
+    ${!edit && S.tags.length ? `<p class="muted small center">Touchez un tag pour voir ses albums. « Organiser » pour renommer, regrouper, fusionner. Les tags sont classés par ordre alphabétique.</p>` : ''}`;
 }
 
 async function moveItem(list, item, dir, store) {
@@ -382,7 +359,7 @@ function renderTriage() {
   const { queue } = S.triage;
   if (!queue.length) {
     $('#view').innerHTML = `<div class="empty"><h2>${S.albums.length ? 'Tous tes albums ont au moins un tag 🎉' : 'Aucun album'}</h2>
-      <p>Le tri rapide fait défiler tes albums sans tag, un par un, avec des suggestions.</p>
+      <p>Le tri rapide fait défiler tes albums sans tag, un par un, pour les taguer rapidement.</p>
       ${S.albums.length ? '<button class="btn" data-a="triage-reset">Recalculer la file</button>' : ''}</div>`;
     return;
   }
@@ -402,7 +379,6 @@ function renderTriage() {
         <button class="btn primary" data-a="triage-next">Suivant →</button>
       </div>
     </div>`;
-  loadLastfm(a, () => { const el = $('#sugg'); if (el && S.tab === 'triage') el.innerHTML = suggestionsHtml(a, 'tr'); });
 }
 const currentTriageAlbum = () => S.triage.queue[S.triage.idx];
 
@@ -415,12 +391,16 @@ function renderSettings() {
     <section class="card">
       <h3>1 · Compte Spotify</h3>
       <label>Client ID de ton app Spotify
-        <input id="client-id" value="${esc(auth.getClientId())}" placeholder="32 caractères, ex. 3f8a…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+        <input id="client-id" class="${S.showClientId ? '' : 'masked'}" value="${esc(auth.getClientId())}" placeholder="32 caractères, ex. 3f8a…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+      <button class="btn" data-a="toggle-client-id">${S.showClientId ? 'Masquer le Client ID' : 'Afficher le Client ID'}</button>
       ${auth.getClientId() ? `<p class="small">${auth.isValidClientId(auth.getClientId()) ? '✅ Format du Client ID correct' : `⚠️ ${auth.getClientId().length} caractères enregistrés au lieu de 32`}</p>` : ''}
       <label>URI de redirection à déclarer dans le dashboard Spotify
         <div class="copyrow"><code id="redir">${esc(auth.redirectUri())}</code><button class="btn" data-a="copy-redir">Copier</button></div></label>
       <p>${logged ? `✅ Connecté${days !== null ? ` · reconnexion requise dans ~${days} j` : ''}` : '⚪ Non connecté'}</p>
-      ${logged ? '<button class="btn" data-a="logout">Se déconnecter</button>' : '<button class="btn primary" data-a="login">Se connecter à Spotify</button>'}
+      <div class="btnrow">
+        ${logged ? '<button class="btn" data-a="logout">Se déconnecter</button>' : '<button class="btn primary" data-a="login">Se connecter à Spotify</button>'}
+        <button class="btn" data-a="data-manage">Gérer les données…</button>
+      </div>
     </section>
     <section class="card">
       <h3>2 · Bibliothèque</h3>
@@ -429,26 +409,14 @@ function renderSettings() {
       <p class="muted small">Importe les albums enregistrés dans ta bibliothèque Spotify. Tes tags ne sont jamais écrasés.</p>
     </section>
     <section class="card">
-      <h3>3 · Suggestions (optionnel)</h3>
-      <label>Clé API Last.fm — enrichit les suggestions avec les tags de la communauté
-        <input id="lastfm-key" value="${esc(S.lastfmKey)}" placeholder="clé gratuite sur last.fm/api" autocomplete="off" spellcheck="false"></label>
-    </section>
-    <section class="card">
-      <h3>4 · Sauvegarde</h3>
+      <h3>3 · Sauvegarde</h3>
       <p class="muted small">Les tags sont stockés sur cet appareil uniquement. Exporte-les régulièrement (Fichiers / iCloud Drive).</p>
       <div class="btnrow">
         <button class="btn" data-a="export">Exporter mes tags</button>
         <label class="btn">Importer<input id="import-file" type="file" accept="application/json,.json" hidden></label>
       </div>
     </section>
-    <section class="card">
-      <h3>Démo & réinitialisation</h3>
-      <div class="btnrow">
-        ${S.demo ? '<button class="btn" data-a="demo-clear">Quitter la démo</button>' : '<button class="btn" data-a="demo-load">Charger la démo</button>'}
-        <button class="btn danger" data-a="reset">Tout effacer</button>
-      </div>
-    </section>
-    <p class="muted small center">Crate · v1.0.1 · données locales, aucun serveur</p>`;
+    <p class="muted small center">Crate · v1.2 · données locales, aucun serveur</p>`;
 }
 
 // ---------------------------------------------------------------------------------- actions
@@ -533,32 +501,39 @@ async function importData(file) {
   }
 }
 
-async function loadDemo() {
-  await resetAll(false);
-  S.albums = demoAlbums();
-  const catIds = {};
-  for (const [cat] of DEMO_TAGS) {
-    if (!catIds[cat]) { catIds[cat] = uid(); S.categories.push({ id: catIds[cat], name: cat, order: S.categories.length }); }
-  }
-  reindex();
-  for (const [cat, name, idxs] of DEMO_TAGS) {
-    const t = await createTag(name, catIds[cat]);
-    for (const i of idxs) {
-      const id = `demo-${i}`;
-      if (!S.albumTags.has(id)) S.albumTags.set(id, new Set());
-      S.albumTags.get(id).add(t.id);
-    }
-  }
-  await db.replaceAll('albums', S.albums);
-  await db.replaceAll('categories', S.categories);
-  await db.replaceAll('albumTags', [...S.albumTags].map(([albumId, set]) => ({ albumId, tagIds: [...set] })));
-  await db.setMeta('demo', true);
-  S.demo = true;
+function renderDataSheet() {
+  const tagged = S.albumTags.size;
+  openSheet(`
+    <h2>Gérer les données</h2>
+    <p class="muted">Ces actions concernent uniquement cet appareil et sont définitives. Pense à exporter une sauvegarde avant.</p>
+    <div class="dangerbox">
+      <h3>Effacer les tags</h3>
+      <p class="small">Supprime ${S.tags.length} tag(s), ${S.categories.length} catégorie(s) et leurs attributions sur ${tagged} album(s). La liste d’albums est conservée.</p>
+      <button class="btn danger" data-a="clear-tags" ${S.tags.length || tagged ? '' : 'disabled'}>Effacer les tags</button>
+    </div>
+    <div class="dangerbox">
+      <h3>Vider la liste d’albums</h3>
+      <p class="small">Retire les ${S.albums.length} album(s) de l’app (rien n’est supprimé chez Spotify). Tes tags sont conservés et réapparaîtront à la prochaine synchronisation.</p>
+      <button class="btn danger" data-a="clear-albums" ${S.albums.length ? '' : 'disabled'}>Vider la liste d’albums</button>
+    </div>
+    <button class="btn block-btn" data-a="close-sheet">Annuler</button>`);
+}
+
+async function clearTags() {
+  await Promise.all(['tags', 'categories', 'albumTags'].map(db.clear));
+  Object.assign(S, { tags: [], categories: [], albumTags: new Map() });
+  S.filter.tags.clear();
   reindex();
   buildTriageQueue();
-  S.tab = 'library';
-  toast('Démo chargée : 30 albums fictifs');
-  render();
+}
+
+async function clearAlbums() {
+  await db.clear('albums');
+  await db.setMeta('lastSync', null);
+  await db.setMeta('demo', false);
+  Object.assign(S, { albums: [], lastSync: null, demo: false, selection: null });
+  reindex();
+  buildTriageQueue();
 }
 
 async function resetAll(rerender = true) {
@@ -584,6 +559,7 @@ const editorAlbumId = (prefix) => (prefix === 'al' ? S.sheetAlbum : currentTriag
 const actions = {
   'goto-settings': () => { S.tab = 'settings'; render(); },
   'close-sheet': closeSheet,
+  'toggle-client-id': () => { S.showClientId = !S.showClientId; renderSettings(); },
   // bibliothèque
   'f-tag': (el) => { const id = el.dataset.id; S.filter.tags.has(id) ? S.filter.tags.delete(id) : S.filter.tags.add(id); renderLibrary(); },
   'f-mode': () => { S.filter.mode = S.filter.mode === 'and' ? 'or' : 'and'; renderLibrary(); },
@@ -627,8 +603,6 @@ const actions = {
     t.color = COLORS[(COLORS.indexOf(t.color) + 1) % COLORS.length];
     await db.put('tags', t); renderTags();
   },
-  'tag-up': async (el) => { const t = S.tagById.get(el.dataset.id); await moveItem(tagsOfCat(t.categoryId || null), t, -1, 'tags'); renderTags(); },
-  'tag-down': async (el) => { const t = S.tagById.get(el.dataset.id); await moveItem(tagsOfCat(t.categoryId || null), t, 1, 'tags'); renderTags(); },
   'tag-del': async (el) => {
     const t = S.tagById.get(el.dataset.id);
     if (!confirm(`Supprimer le tag « ${t.name} » (${tagCount(t.id)} album(s)) ?`)) return;
@@ -662,16 +636,21 @@ const actions = {
   sync: syncLibrary,
   'copy-redir': () => { navigator.clipboard?.writeText(auth.redirectUri()).then(() => toast('URI copiée')).catch(() => toast(auth.redirectUri(), 5000)); },
   export: exportData,
-  'demo-load': loadDemo,
-  'demo-clear': async () => { await resetAll(); toast('Démo effacée'); },
-  reset: async () => { if (confirm('Effacer albums, tags et catégories de cet appareil ? (la connexion Spotify est conservée)')) { await resetAll(); toast('Données effacées'); } },
+  'data-manage': renderDataSheet,
+  'clear-tags': async () => {
+    if (!confirm(`Effacer définitivement ${S.tags.length} tag(s) et toutes leurs attributions ?`)) return;
+    await clearTags(); toast('Tags effacés'); closeSheet();
+  },
+  'clear-albums': async () => {
+    if (!confirm(`Retirer les ${S.albums.length} album(s) de l’app ? Tes tags sont conservés.`)) return;
+    await clearAlbums(); toast('Liste d’albums vidée'); closeSheet();
+  },
 };
 
 // Actions de l'éditeur de tags, partagées entre la fiche album (al-) et le tri rapide (tr-).
 for (const p of ['al', 'tr']) {
   actions[`${p}-untag`] = async (el) => { await toggleTag(editorAlbumId(p), el.dataset.id, false); refreshEditor(p); };
   actions[`${p}-tag`] = async (el) => { await toggleTag(editorAlbumId(p), el.dataset.id, true); refreshEditor(p); };
-  actions[`${p}-sugg`] = async (el) => { await addTagByName(editorAlbumId(p), el.dataset.name); refreshEditor(p); };
 }
 const editorPrefix = () => (S.sheetAlbum && !$('#sheet').classList.contains('hidden') ? 'al' : 'tr');
 actions['ac-pick'] = async (el) => { const p = editorPrefix(); await toggleTag(editorAlbumId(p), el.dataset.id, true); refreshEditor(p); };
@@ -708,7 +687,6 @@ document.addEventListener('change', async (e) => {
     toast(auth.isValidClientId(c) ? 'Client ID enregistré ✅' : `Client ID incomplet : ${c.length} caractères au lieu de 32`, 3500);
     renderSettings();
   }
-  if (t.id === 'lastfm-key') { S.lastfmKey = t.value.trim(); localStorage.setItem('crate_lastfm_key', S.lastfmKey); S.lastfmCache.clear(); toast('Clé Last.fm enregistrée'); }
   if (t.id === 'import-file' && t.files[0]) importData(t.files[0]);
   if (t.dataset.c === 'tag-name') {
     const tag = S.tagById.get(t.dataset.id), v = t.value.trim();

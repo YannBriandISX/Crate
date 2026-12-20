@@ -150,3 +150,13 @@ input:focus, select:focus { border-color: var(--accent); }
 
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(84px + var(--safe-bot)); z-index: 60; background: var(--fg); color: var(--bg);
   padding: 10px 16px; border-radius: 12px; font-weight: 600; font-size: 14px; max-width: 90vw; text-align: center; box-shadow: 0 8px 30px rgba(0,0,0,.5); }
+
+/* v1.1 : boutons de la fiche album sur une ligne, Client ID masqué */
+.actionrow { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin: 14px 0 4px; }
+.actionrow .btn { padding: 10px 6px; min-width: 0; }
+input.masked { -webkit-text-security: disc; text-security: disc; }
+
+/* v1.2 : fenêtre « Gérer les données » */
+.dangerbox { border: 1px solid color-mix(in srgb, var(--danger) 40%, var(--line)); border-radius: var(--r); padding: 12px 14px; margin-top: 14px; }
+.dangerbox h3 { margin: 0 0 4px; font-size: 15px; }
+.dangerbox p { margin: 0 0 10px; color: var(--muted); }
